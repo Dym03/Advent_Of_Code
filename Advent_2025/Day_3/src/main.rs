@@ -5,22 +5,22 @@ fn read_file(path: PathBuf) -> io::Result<Vec<String>> {
     Ok(file)
 }
 
-fn solve_part_1(lines: Vec<String>) {
+fn solve(lines: Vec<String>, password_len: usize) {
     let mut sum = 0u64;
     for line in lines {
         let mut max = 0u64;
         let mut chars: Vec<u32> = line.chars().map(|x| x.to_digit(10).unwrap()).collect();
         let mut start_index = 0;
-        for i in 0..12 {
+        for i in 0..password_len {
             let mut max_at_i = 0u32;
-            for (idx, c) in chars[0..chars.len() - (11 - i)].iter().enumerate() {
+            for (idx, c) in chars[0..chars.len() - ((password_len - 1) - i)].iter().enumerate() {
                 if *c > max_at_i {
                     start_index = idx;
                     max_at_i = *c
                 }
             }
             let chars_copy = chars.clone();
-            let (left, right) = chars_copy.split_at(start_index + 1);
+            let (_, right) = chars_copy.split_at(start_index + 1);
             chars = right.iter().map(|x| *x).collect();
             
             max = max * 10 + max_at_i as u64;
@@ -32,7 +32,8 @@ fn solve_part_1(lines: Vec<String>) {
 }
 
 fn main() -> io::Result<()> {
-    let lines = read_file("input.txt".into())?;
-    solve_part_1(lines);
+    let lines = read_file("test.txt".into())?;
+    solve(lines.clone(), 2);
+    solve(lines, 12);    
     Ok(())
 }
