@@ -144,8 +144,6 @@ def solve_part_2(lines: list[str]):
     return -1
 
 
-
-
 def read_input(file_name):
     with open(file_name, "r") as file:
         lines = file.readlines()
