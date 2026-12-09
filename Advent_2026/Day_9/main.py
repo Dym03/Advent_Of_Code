@@ -1,5 +1,6 @@
 from enum import Enum
 
+
 class Tile(Enum):
     OBSTRUCTION = "#"
     DAMAGED_TRACE = "."
@@ -23,6 +24,40 @@ valid_neighs = [["F", "L", ".", "-"], ["F", "7", ".", "|"], ["7", "J", ".", "-"]
 traces = ["|", "-", "F", "7", "L", "J"]
 neighs_d = [(-1, 0), (0, -1), (1, 0), (0, 1)]
 num_obstructions = 0
+
+
+class RollbackUF:
+    def __init__(self, n: int):
+        self.parent = list(range(n))
+        self.size = [1] * n
+        self.history = []  # stores (child, old_parent, old_parent_size)
+
+    def find(self, x: int) -> int:
+        while self.parent[x] != x:
+            x = self.parent[x]
+        return x
+
+    def union(self, a: int, b: int) -> bool:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+
+        if self.size[ra] < self.size[rb]:
+            ra, rb = rb, ra
+
+        self.history.append((rb, ra, self.size[ra]))
+        self.parent[rb] = ra
+        self.size[ra] += self.size[rb]
+        return True
+
+    def checkpoint(self) -> int:
+        return len(self.history)
+
+    def rollback(self, cp: int):
+        while len(self.history) > cp:
+            child, parent, old_size = self.history.pop()
+            self.parent[child] = child
+            self.size[parent] = old_size
 
 class Grid:
     def __init__(self, lines: list[str]):
@@ -145,12 +180,13 @@ class Grid:
 must_connect_from = [{"F", "L", "-"}, {"F", "7", "|"}, {"7", "J", "-"}, {"J", "L", "|"}]        
             
 
-def solve_part_1(grid: Grid):
-    damaged_tiles = []
-    for y in range(grid.height()):
-        for x in range(grid.width()):
-            if grid.get(x, y) == Tile.DAMAGED_TRACE:
-                damaged_tiles.append((x, y))
+def solve_part_1(grid: Grid, uf: RollbackUF = None, total_traces: int = 0):
+    damaged_tiles = [
+        (x, y)
+        for y in range(grid.height())
+        for x in range(grid.width())
+        if grid.get(x, y) == Tile.DAMAGED_TRACE
+    ]
 
     change = True
     deduced_tiles = []
@@ -160,41 +196,47 @@ def solve_part_1(grid: Grid):
         for (x, y) in damaged_tiles:
             deduced = grid.deduce(x, y)
             if deduced != Tile.DAMAGED_TRACE:
+                # Check if this deduced tile is actually legal and doesn't close a sub-loop
+                if not grid.can_be_placed(x, y, str(deduced)):
+                    return False, deduced_tiles
                 grid.set(x, y, deduced)
                 deduced_tiles.append((x, y))
+                if uf is not None and not try_connect_tile(grid, uf, x, y, str(deduced), total_traces):
+                    return False, deduced_tiles
                 change = True
             else:
                 new_damaged_tiles.append((x, y))
         damaged_tiles = new_damaged_tiles
-    return deduced_tiles
 
-def traverse_grid(grid: Grid, start_pos: tuple[int, int], visited: set[int], x: int, y: int):
-    global num_obstructions
-    if (x, y) == start_pos and (len(visited) + num_obstructions) == grid.height() * grid.width():
-        return True
-    if (x, y) in visited or x < 0 or x >= grid.width() or y < 0 or y >= grid.height():
-        return False
+    return True, deduced_tiles
 
-
-    visited.add((x, y))
-    act = str(grid.get(x, y))
-
-    if act == "-":
-        return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x + 1, y)
-    elif act == "|":
-        return traverse_grid(grid, start_pos, visited, x, y - 1) or traverse_grid(grid, start_pos, visited, x, y + 1)
-    elif act == "F":
-        return traverse_grid(grid, start_pos, visited, x, y + 1) or traverse_grid(grid, start_pos, visited, x + 1, y)
-    elif act == "7":
-        return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x, y + 1)
-    elif act == "L":
-        return traverse_grid(grid, start_pos, visited, x + 1, y) or traverse_grid(grid, start_pos, visited, x, y - 1)
-    elif act == "J":
-        return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x, y - 1)
-
-    return False
+# def traverse_grid(grid: Grid, start_pos: tuple[int, int], visited: set[int], x: int, y: int):
+#     global num_obstructions
+#     if (x, y) == start_pos and (len(visited) + num_obstructions) == grid.height() * grid.width():
+#         return True
+#     if (x, y) in visited or x < 0 or x >= grid.width() or y < 0 or y >= grid.height():
+#         return False
 
 
+#     visited.add((x, y))
+#     act = str(grid.get(x, y))
+
+#     if act == "-":
+#         return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x + 1, y)
+#     elif act == "|":
+#         return traverse_grid(grid, start_pos, visited, x, y - 1) or traverse_grid(grid, start_pos, visited, x, y + 1)
+#     elif act == "F":
+#         return traverse_grid(grid, start_pos, visited, x, y + 1) or traverse_grid(grid, start_pos, visited, x + 1, y)
+#     elif act == "7":
+#         return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x, y + 1)
+#     elif act == "L":
+#         return traverse_grid(grid, start_pos, visited, x + 1, y) or traverse_grid(grid, start_pos, visited, x, y - 1)
+#     elif act == "J":
+#         return traverse_grid(grid, start_pos, visited, x - 1, y) or traverse_grid(grid, start_pos, visited, x, y - 1)
+
+#     return False
+
+# Recursion depth overflow
 # def is_valid_grid(grid):
 #     visited = set()
 #     return traverse_grid(grid, (0, 0), visited, 0, 0)
@@ -244,27 +286,86 @@ def is_valid_grid(grid: Grid) -> bool:
 
         prev, curr = curr, next_pos
 
-def solve_part_2(grid: Grid, x, y):
-    while y < grid.height() and grid.get(x, y) != Tile.DAMAGED_TRACE:
-        x += 1
-        if x >= grid.width():
-            x = 0
-            y += 1
+def find_mrv_cell(grid: Grid) -> tuple[int, int, list[str]] | None:
+    best_cell = None
+    best_options = None
 
-    if y == grid.height():
+    for y in range(grid.height()):
+        for x in range(grid.width()):
+            if grid.get(x, y) != Tile.DAMAGED_TRACE:
+                continue
+
+            options = [t for t in traces if grid.can_be_placed(x, y, t)]
+            count = len(options)
+
+            if count == 0:
+                return (x, y, [])
+            if best_options is None or count < len(best_options):
+                best_cell = (x, y, options)
+                best_options = options
+                if count == 1:
+                    return best_cell
+
+    return best_cell
+
+def cell_id(grid: Grid, x: int, y: int) -> int:
+    return y * grid.width() + x
+
+def try_connect_tile(grid: Grid, uf: RollbackUF, x: int, y: int, tile_str: str, total_traces: int) -> bool:
+    """Connects (x, y) to its placed neighbors. Returns False if it creates a premature loop."""
+    cid = cell_id(grid, x, y)
+    for dx, dy in CONNECTIONS[tile_str]:
+        nx, ny = x + dx, y + dy
+        neigh = str(grid.get(nx, ny))
+        # Only union if the neighbor is already a placed trace (not '.' or '#')
+        if neigh in CONNECTIONS:
+            nid = cell_id(grid, nx, ny)
+            if not uf.union(cid, nid):
+                if uf.size[uf.find(cid)] != total_traces:
+                    return False
+    return True
+
+def init_uf(grid: Grid) -> tuple[RollbackUF, int]:
+    total_traces = 0
+    uf = RollbackUF(grid.width() * grid.height())
+
+    for y in range(grid.height()):
+        for x in range(grid.width()):
+            act = str(grid.get(x, y))
+            if act != "#":
+                total_traces += 1
+            if act in CONNECTIONS:
+                # Only check right (1, 0) and down (0, 1) to avoid double-adding edges
+                for dx, dy in ((1, 0), (0, 1)):
+                    if (dx, dy) in CONNECTIONS[act]:
+                        nx, ny = x + dx, y + dy
+                        neigh = str(grid.get(nx, ny))
+                        if neigh in CONNECTIONS and (-dx, -dy) in CONNECTIONS[neigh]:
+                            uf.union(cell_id(grid, x, y), cell_id(grid, nx, ny))
+
+    return uf, total_traces
+
+def solve_part_2(grid: Grid, uf: RollbackUF, total_traces: int):
+    mrv = find_mrv_cell(grid)
+    if mrv is None:
         return is_valid_grid(grid)
     
+    x, y, options = mrv
     
-    for tile in traces:
-        if grid.can_be_placed(x, y, tile):
-            grid.set(x, y, Tile(tile))
-            deduced_tiles = solve_part_1(grid)
-            if solve_part_2(grid, x + 1, y):
+    for tile in options:
+        cp = uf.checkpoint()
+        grid.set(x, y, Tile(tile))
+
+        if try_connect_tile(grid, uf, x, y, tile, total_traces):
+            ok, deduced_tiles = solve_part_1(grid, uf, total_traces)
+            if ok and solve_part_2(grid, uf, total_traces):
                 return True
-        
             for dx, dy in deduced_tiles:
                 grid.set(dx, dy, Tile.DAMAGED_TRACE)
-            grid.set(x, y, Tile.DAMAGED_TRACE)
+
+        grid.set(x, y, Tile.DAMAGED_TRACE)
+        uf.rollback(cp)
+
     return False
 
 
@@ -283,8 +384,8 @@ if __name__ == "__main__":
                 num_obstructions += 1
     grid.print()
     p1 = grid.count_time()
-
-    solve_part_2(grid, 0, 0)
+    uf, total_traces = init_uf(grid)
+    solve_part_2(grid, uf, total_traces)
 
     p2 = grid.count_time()
     grid.print()
